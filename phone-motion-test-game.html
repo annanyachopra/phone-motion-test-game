@@ -1,0 +1,535 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>Phone Motion Test Game</title>
+<style>
+  :root{
+    --bg:#0d1020; --panel:#171b31; --panel2:#1f2442; --ink:#f2f3fa; --muted:#a7abc4;
+    --accent:#ffd23f; --accent2:#4dd0e1; --good:#69e58a; --bad:#ff6b81;
+    --line:rgba(255,255,255,.12); --radius:18px;
+  }
+  @media (prefers-color-scheme: light){
+    :root{ --bg:#eef0f8; --panel:#ffffff; --panel2:#f3f4fb; --ink:#191c30; --muted:#5a5e78; --line:rgba(20,24,60,.12); }
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; padding:0; }
+  body{
+    font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background:var(--bg); color:var(--ink);
+    padding-bottom:max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px));
+    -webkit-tap-highlight-color:transparent;
+  }
+  .wrap{ max-width:560px; margin:0 auto; padding:16px 14px 28px; }
+  h1{ font-size:1.55rem; line-height:1.15; margin:6px 0 6px; letter-spacing:-.01em; }
+  .lede{ color:var(--muted); font-size:.98rem; line-height:1.45; margin:0 0 14px; }
+
+  .stats{ display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-bottom:10px; }
+  .stat{ background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:8px 6px; text-align:center; }
+  .stat b{ display:block; font-size:1.3rem; line-height:1.1; font-variant-numeric:tabular-nums; }
+  .stat span{ font-size:.68rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
+
+  .stage{
+    position:relative; width:100%; aspect-ratio:3/4; max-height:70vh;
+    background:#05060d; border-radius:var(--radius); overflow:hidden;
+    border:1px solid var(--line); touch-action:none; user-select:none; -webkit-user-select:none;
+  }
+  .stage video{
+    position:absolute; inset:0; width:100%; height:100%; object-fit:cover;
+    transform:scaleX(-1); opacity:0; transition:opacity .3s;
+  }
+  .stage.cam-on video{ opacity:1; }
+  .stage canvas{ position:absolute; inset:0; width:100%; height:100%; }
+
+  .overlay{
+    position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    text-align:center; padding:22px; gap:12px; background:rgba(5,6,16,.72); color:#f2f3fa; z-index:5;
+  }
+  .overlay[hidden]{ display:none; }
+  .overlay h2{ margin:0; font-size:1.35rem; }
+  .overlay p{ margin:0; color:#c9cce0; font-size:.95rem; line-height:1.5; max-width:34ch; }
+  .overlay .big-score{ font-size:3rem; font-weight:800; line-height:1; color:var(--accent); }
+
+  .btn{
+    appearance:none; border:0; cursor:pointer; font:inherit; font-weight:700;
+    min-height:48px; padding:12px 22px; border-radius:999px;
+    background:var(--accent); color:#191203; font-size:1rem;
+  }
+  .btn:active{ transform:scale(.97); }
+  .btn.secondary{ background:transparent; color:var(--ink); border:2px solid var(--line); font-weight:600; }
+  .overlay .btn.secondary{ color:#f2f3fa; border-color:rgba(255,255,255,.35); }
+  .btn.small{ min-height:44px; padding:9px 18px; font-size:.92rem; }
+
+  .controls{ display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+  .controls .btn{ flex:1 1 auto; }
+
+  .status{
+    display:flex; align-items:center; gap:8px; margin-top:12px; font-size:.9rem; color:var(--muted);
+    background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 12px; min-height:44px;
+  }
+  .dot{ width:10px; height:10px; border-radius:50%; background:#8a8fa8; flex:none; }
+  .dot.on{ background:var(--good); box-shadow:0 0 0 4px rgba(105,229,138,.18); }
+  .dot.warn{ background:var(--accent); }
+
+  .howto{ margin-top:16px; background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:16px; }
+  .howto h2{ font-size:1.05rem; margin:0 0 10px; }
+  .howto ol{ margin:0; padding-left:20px; line-height:1.55; font-size:.95rem; }
+  .howto li{ margin-bottom:6px; }
+  .privacy{ margin-top:12px; font-size:.88rem; color:var(--muted); line-height:1.5; }
+  .privacy strong{ color:var(--ink); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Catch the Stars — with your hands, no controller</h1>
+  <p class="lede">Prop your phone up, step back, and wave your hands to pop the falling stars. This is a quick test of camera body-tracking, the same idea behind controller-free motion games.</p>
+
+  <div class="stats" aria-live="polite">
+    <div class="stat"><b id="score">0</b><span>Score</span></div>
+    <div class="stat"><b id="time">60</b><span>Seconds</span></div>
+    <div class="stat"><b id="streak">0</b><span>Streak</span></div>
+    <div class="stat"><b id="missed">0</b><span>Missed</span></div>
+  </div>
+
+  <div class="stage" id="stage">
+    <video id="cam" playsinline muted autoplay></video>
+    <canvas id="game"></canvas>
+
+    <div class="overlay" id="startOverlay">
+      <h2>Ready to play?</h2>
+      <p>Stars fall from the top. Touch them with either hand to score. You have 60 seconds — don't let them hit the floor.</p>
+      <button class="btn" id="startCamBtn" type="button">▶ Start camera &amp; play</button>
+      <button class="btn secondary" id="startTouchBtn" type="button">Play with touch instead</button>
+      <p style="font-size:.82rem">Camera video is processed on this phone only. Nothing is recorded or sent anywhere.</p>
+    </div>
+
+    <div class="overlay" id="endOverlay" hidden>
+      <h2>Time's up!</h2>
+      <div class="big-score" id="finalScore">0</div>
+      <p id="finalDetail">Stars caught</p>
+      <button class="btn" id="againBtn" type="button">Play again</button>
+      <button class="btn secondary" id="againTouchBtn" type="button">Play again with touch</button>
+    </div>
+
+    <div class="overlay" id="errorOverlay" hidden>
+      <h2>Camera didn't start</h2>
+      <p id="errorText">The camera was blocked or isn't available. You can allow it in your browser settings and try again — or just play with touch.</p>
+      <button class="btn" id="retryCamBtn" type="button">Try camera again</button>
+      <button class="btn secondary" id="errorTouchBtn" type="button">Play with touch instead</button>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button class="btn secondary small" id="pauseBtn" type="button" disabled>Pause</button>
+    <button class="btn secondary small" id="restartBtn" type="button" disabled>Restart</button>
+    <button class="btn secondary small" id="stopBtn" type="button" disabled>Stop camera</button>
+  </div>
+
+  <div class="status" role="status">
+    <span class="dot" id="statusDot"></span>
+    <span id="statusText">Not started yet. Tap “Start camera &amp; play” above.</span>
+  </div>
+
+  <section class="howto">
+    <h2>How to get the best tracking</h2>
+    <ol>
+      <li>Prop the phone on a table or shelf, front camera facing you, about 1–2 metres away.</li>
+      <li>Stand so your head, shoulders and both arms fit in the frame.</li>
+      <li>Use a well-lit room and avoid a bright window behind you.</li>
+      <li>Raise a hand and move it over a falling star to pop it. Bigger, slower movements track best.</li>
+      <li>On iPhone, use Safari and tap Allow when it asks for camera access.</li>
+    </ol>
+    <p class="privacy"><strong>Private by design:</strong> the camera feed never leaves this phone. Pose tracking runs entirely in this page, no video is recorded, uploaded, or saved, and your score exists only while the page is open.</p>
+  </section>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js"></script>
+<script>
+(function(){
+  "use strict";
+  var stage = document.getElementById('stage');
+  var video = document.getElementById('cam');
+  var canvas = document.getElementById('game');
+  var ctx = canvas.getContext('2d');
+
+  var scoreEl = document.getElementById('score');
+  var timeEl = document.getElementById('time');
+  var streakEl = document.getElementById('streak');
+  var missedEl = document.getElementById('missed');
+  var statusDot = document.getElementById('statusDot');
+  var statusText = document.getElementById('statusText');
+
+  var startOverlay = document.getElementById('startOverlay');
+  var endOverlay = document.getElementById('endOverlay');
+  var errorOverlay = document.getElementById('errorOverlay');
+  var errorText = document.getElementById('errorText');
+  var finalScore = document.getElementById('finalScore');
+  var finalDetail = document.getElementById('finalDetail');
+
+  var pauseBtn = document.getElementById('pauseBtn');
+  var restartBtn = document.getElementById('restartBtn');
+  var stopBtn = document.getElementById('stopBtn');
+
+  var ROUND_SECONDS = 60;
+  var HAND_RADIUS = 46; // px in canvas space
+
+  var mode = 'idle'; // idle | camera | touch
+  var playing = false, paused = false;
+  var score = 0, streak = 0, bestStreak = 0, missed = 0, caught = 0;
+  var timeLeft = ROUND_SECONDS, lastTick = 0, lastSpawn = 0;
+  var targets = [], particles = [];
+  var hands = []; // [{x,y,side}] in canvas px, mirrored
+  var touchPoint = null;
+  var pose = null, poseReady = false, poseFailed = false, sending = false;
+  var stream = null, rafId = null, lastHandSeen = 0;
+
+  function setStatus(text, cls){
+    statusText.textContent = text;
+    statusDot.className = 'dot' + (cls ? ' ' + cls : '');
+  }
+  function showOverlay(el){
+    [startOverlay, endOverlay, errorOverlay].forEach(function(o){ o.hidden = (o !== el); });
+    if(!el){ startOverlay.hidden = true; endOverlay.hidden = true; errorOverlay.hidden = true; }
+  }
+  function resize(){
+    var r = stage.getBoundingClientRect();
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(r.width * dpr);
+    canvas.height = Math.round(r.height * dpr);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  function resetGame(){
+    score = 0; streak = 0; bestStreak = 0; missed = 0; caught = 0;
+    timeLeft = ROUND_SECONDS; targets = []; particles = [];
+    lastSpawn = 0; updateStats();
+  }
+  function updateStats(){
+    scoreEl.textContent = score;
+    timeEl.textContent = Math.max(0, Math.ceil(timeLeft));
+    streakEl.textContent = streak;
+    missedEl.textContent = missed;
+  }
+
+  function spawnTarget(now){
+    var W = canvas.width;
+    var r = 20 + Math.random() * 14; // radius in device px approx (scaled below)
+    r = r * (canvas.width / 400);
+    targets.push({
+      x: r + Math.random() * (W - r * 2),
+      y: -r,
+      r: r,
+      vy: (canvas.height / 5.2) * (0.8 + Math.random() * 0.55) * (1 + (ROUND_SECONDS - timeLeft) / 160),
+      wob: Math.random() * Math.PI * 2,
+      born: now
+    });
+  }
+
+  function burst(x, y){
+    for(var i = 0; i < 12; i++){
+      var a = Math.random() * Math.PI * 2, s = 60 + Math.random() * 170;
+      particles.push({ x:x, y:y, vx:Math.cos(a)*s, vy:Math.sin(a)*s - 40, life:0.55, t:0, r:2 + Math.random()*3.5 });
+    }
+  }
+
+  function drawStar(x, y, r, rot){
+    ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
+    ctx.beginPath();
+    for(var i = 0; i < 10; i++){
+      var ang = (Math.PI / 5) * i - Math.PI / 2;
+      var rad = (i % 2 === 0) ? r : r * 0.48;
+      var px = Math.cos(ang) * rad, py = Math.sin(ang) * rad;
+      if(i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = '#ffd23f';
+    ctx.shadowColor = 'rgba(255,210,63,.85)'; ctx.shadowBlur = r * 0.7;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = Math.max(1.5, r * 0.07); ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawHand(h){
+    var R = HAND_RADIUS * (canvas.width / 400);
+    var g = ctx.createRadialGradient(h.x, h.y, 0, h.x, h.y, R);
+    g.addColorStop(0, 'rgba(77,208,225,.45)');
+    g.addColorStop(0.75, 'rgba(77,208,225,.18)');
+    g.addColorStop(1, 'rgba(77,208,225,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(h.x, h.y, R, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(h.x, h.y, R * 0.55, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(77,208,225,.9)'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.beginPath(); ctx.arc(h.x, h.y, 6, 0, Math.PI * 2);
+    ctx.fillStyle = '#e8fbff'; ctx.fill();
+  }
+
+  var CONNECTIONS = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24]];
+  var skeleton = [];
+  function drawSkeleton(){
+    if(!skeleton.length) return;
+    ctx.strokeStyle = 'rgba(255,255,255,.4)'; ctx.lineWidth = 2.5;
+    CONNECTIONS.forEach(function(c){
+      var a = skeleton[c[0]], b = skeleton[c[1]];
+      if(a && b && a.v > 0.4 && b.v > 0.4){
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      }
+    });
+  }
+
+  function frame(now){
+    rafId = requestAnimationFrame(frame);
+    var dt = Math.min(0.05, (now - (frame._last || now)) / 1000);
+    frame._last = now;
+    var W = canvas.width, H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+
+    if(playing && !paused){
+      timeLeft -= dt;
+      if(timeLeft <= 0){ timeLeft = 0; updateStats(); endRound(); }
+      if(now - lastSpawn > 780){ spawnTarget(now); lastSpawn = now; }
+
+      var activeHands = (mode === 'touch')
+        ? (touchPoint ? [{x: touchPoint.x, y: touchPoint.y}] : [])
+        : hands;
+
+      for(var i = targets.length - 1; i >= 0; i--){
+        var t = targets[i];
+        t.y += t.vy * dt;
+        t.x += Math.sin(now / 500 + t.wob) * 14 * dt;
+        var hit = false;
+        for(var j = 0; j < activeHands.length; j++){
+          var dx = activeHands[j].x - t.x, dy = activeHands[j].y - t.y;
+          var rr = t.r + HAND_RADIUS * 0.55 * (W / 400);
+          if(dx*dx + dy*dy < rr*rr){ hit = true; break; }
+        }
+        if(hit){
+          caught++;
+          score += 10 + Math.min(50, streak * 2);
+          streak++; if(streak > bestStreak) bestStreak = streak;
+          burst(t.x, t.y);
+          targets.splice(i, 1);
+          updateStats();
+          continue;
+        }
+        if(t.y - t.r > H){
+          targets.splice(i, 1);
+          missed++; streak = 0; updateStats();
+        }
+      }
+      updateTimerOnly();
+    }
+
+    // particles
+    for(var p = particles.length - 1; p >= 0; p--){
+      var pt = particles[p]; pt.t += dt;
+      if(pt.t >= pt.life){ particles.splice(p, 1); continue; }
+      pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += 300 * dt;
+      ctx.globalAlpha = 1 - pt.t / pt.life;
+      ctx.fillStyle = '#ffd23f';
+      ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
+    targets.forEach(function(t){ drawStar(t.x, t.y, t.r, Math.sin(now / 600 + t.wob) * 0.35); });
+
+    if(mode === 'camera'){ drawSkeleton(); hands.forEach(drawHand); }
+    if(mode === 'touch' && touchPoint) drawHand(touchPoint);
+
+    if(paused){
+      ctx.fillStyle = 'rgba(5,6,16,.55)'; ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#fff'; ctx.font = '700 ' + Math.round(W * 0.09) + 'px sans-serif';
+      ctx.textAlign = 'center'; ctx.fillText('Paused', W / 2, H / 2);
+    }
+  }
+  var lastShownSecond = -1;
+  function updateTimerOnly(){
+    var s = Math.ceil(timeLeft);
+    if(s !== lastShownSecond){ lastShownSecond = s; timeEl.textContent = Math.max(0, s); }
+  }
+
+  function endRound(){
+    playing = false;
+    finalScore.textContent = score;
+    finalDetail.textContent = 'You caught ' + caught + (caught === 1 ? ' star' : ' stars') + ' · best streak ' + bestStreak + ' · ' + missed + ' missed';
+    showOverlay(endOverlay);
+    pauseBtn.disabled = true;
+    setStatus('Round finished. Final score ' + score + '.', 'on');
+  }
+
+  function startRound(newMode){
+    mode = newMode;
+    resetGame();
+    playing = true; paused = false;
+    pauseBtn.textContent = 'Pause';
+    pauseBtn.disabled = false; restartBtn.disabled = false;
+    showOverlay(null);
+    if(mode === 'camera') setStatus('Tracking… step into the frame and raise a hand.', 'warn');
+    else setStatus('Touch mode: drag your finger to move the catcher and pop the stars.', 'on');
+    if(!rafId) rafId = requestAnimationFrame(frame);
+  }
+
+  // ---------- Pose tracking ----------
+  function onPoseResults(results){
+    if(!results || !results.poseLandmarks){
+      hands = []; skeleton = [];
+      if(playing && mode === 'camera' && performance.now() - lastHandSeen > 2500){
+        setStatus('No body detected — step back so your head and arms are in the frame.', 'warn');
+      }
+      return;
+    }
+    lastHandSeen = performance.now();
+    var W = canvas.width, H = canvas.height;
+    var lm = results.poseLandmarks;
+    skeleton = lm.map(function(p){ return { x:(1 - p.x) * W, y:p.y * H, v:p.visibility || 0 }; });
+    var picks = [15, 16, 19, 20]; // wrists + index fingertips
+    var pts = [];
+    picks.forEach(function(idx){
+      var p = lm[idx];
+      if(p && (p.visibility === undefined || p.visibility > 0.35)){
+        pts.push({ x:(1 - p.x) * W, y:p.y * H });
+      }
+    });
+    // merge fingertip into its wrist point (average close points)
+    hands = [];
+    pts.forEach(function(p){
+      var merged = false;
+      for(var i = 0; i < hands.length; i++){
+        var dx = hands[i].x - p.x, dy = hands[i].y - p.y;
+        if(dx*dx + dy*dy < (W * 0.12) * (W * 0.12)){ hands[i].x = (hands[i].x + p.x) / 2; hands[i].y = (hands[i].y + p.y) / 2; merged = true; break; }
+      }
+      if(!merged) hands.push(p);
+    });
+    if(playing && mode === 'camera') setStatus('Tracking your hands — pop the stars!', 'on');
+  }
+
+  function initPose(){
+    if(pose || poseFailed) return;
+    if(typeof Pose === 'undefined'){ poseFailed = true; return; }
+    try{
+      pose = new Pose({ locateFile: function(f){ return 'https://cdn.jsdelivr.net/npm/@mediapipe/pose/' + f; } });
+      pose.setOptions({ modelComplexity: 0, smoothLandmarks: true, enableSegmentation: false, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+      pose.onResults(onPoseResults);
+      poseReady = true;
+    }catch(e){ poseFailed = true; pose = null; }
+  }
+
+  var pumpRunning = false;
+  function pump(){
+    if(pumpRunning) return;
+    pumpRunning = true;
+    (function loop(){
+      if(mode !== 'camera' || !stream){ pumpRunning = false; return; }
+      if(pose && poseReady && !sending && video.readyState >= 2){
+        sending = true;
+        pose.send({ image: video }).catch(function(){ poseFailed = true; }).then(function(){ sending = false; });
+      }
+      requestAnimationFrame(loop);
+    })();
+  }
+
+  function startCamera(){
+    setStatus('Asking for camera permission…', 'warn');
+    if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+      errorText.textContent = 'This browser does not support camera access. Try Safari (iPhone) or Chrome, or play with touch instead.';
+      showOverlay(errorOverlay);
+      setStatus('Camera not supported in this browser.', 'warn');
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+      audio: false
+    }).then(function(s){
+      stream = s;
+      video.srcObject = s;
+      video.play().catch(function(){});
+      stage.classList.add('cam-on');
+      stopBtn.disabled = false;
+      initPose();
+      if(poseFailed){
+        // Camera works but pose library didn't load: still playable via touch on the preview.
+        startRound('touch');
+        setStatus('Pose tracking could not load, so touch mode is on — drag on the screen to pop stars.', 'warn');
+        return;
+      }
+      startRound('camera');
+      pump();
+      // Give pose a moment; if no results arrive, warn but keep playing (hands may just be out of frame).
+      setTimeout(function(){
+        if(mode === 'camera' && performance.now() - lastHandSeen > 4000 && playing){
+          setStatus('Camera is on but no body detected yet — step back into the frame, well lit.', 'warn');
+        }
+      }, 4200);
+    }).catch(function(err){
+      if(err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')){
+        errorText.textContent = 'Camera permission was denied. On iPhone: Settings → Safari → Camera → Allow, then reload this page. Or play with touch — no camera needed.';
+      } else if(err && err.name === 'NotFoundError'){
+        errorText.textContent = 'No camera was found on this device. You can still play with touch.';
+      } else {
+        errorText.textContent = 'The camera could not be started (' + (err && err.name ? err.name : 'unknown error') + '). You can try again, or play with touch.';
+      }
+      showOverlay(errorOverlay);
+      setStatus('Camera unavailable — touch mode still works.', 'warn');
+    });
+  }
+
+  function stopCamera(){
+    if(stream){ stream.getTracks().forEach(function(t){ t.stop(); }); stream = null; }
+    video.srcObject = null;
+    stage.classList.remove('cam-on');
+    hands = []; skeleton = [];
+    playing = false;
+    stopBtn.disabled = true; pauseBtn.disabled = true; restartBtn.disabled = true;
+    showOverlay(startOverlay);
+    setStatus('Camera stopped. Nothing was recorded or sent anywhere.', '');
+    if(mode === 'camera') mode = 'idle';
+  }
+
+  // ---------- Touch / mouse fallback ----------
+  function pointFromEvent(e){
+    var r = canvas.getBoundingClientRect();
+    var dpr = canvas.width / r.width;
+    var cx, cy;
+    if(e.touches && e.touches.length){ cx = e.touches[0].clientX; cy = e.touches[0].clientY; }
+    else { cx = e.clientX; cy = e.clientY; }
+    return { x:(cx - r.left) * dpr, y:(cy - r.top) * dpr };
+  }
+  stage.addEventListener('touchstart', function(e){ if(mode === 'touch'){ touchPoint = pointFromEvent(e); e.preventDefault(); } }, { passive:false });
+  stage.addEventListener('touchmove', function(e){ if(mode === 'touch'){ touchPoint = pointFromEvent(e); e.preventDefault(); } }, { passive:false });
+  stage.addEventListener('touchend', function(){ touchPoint = null; });
+  stage.addEventListener('mousedown', function(e){ if(mode === 'touch') touchPoint = pointFromEvent(e); });
+  stage.addEventListener('mousemove', function(e){ if(mode === 'touch' && touchPoint) touchPoint = pointFromEvent(e); });
+  stage.addEventListener('mouseup', function(){ touchPoint = null; });
+
+  // ---------- Buttons ----------
+  document.getElementById('startCamBtn').addEventListener('click', startCamera);
+  document.getElementById('retryCamBtn').addEventListener('click', startCamera);
+  document.getElementById('startTouchBtn').addEventListener('click', function(){ startRound('touch'); });
+  document.getElementById('errorTouchBtn').addEventListener('click', function(){ startRound('touch'); });
+  document.getElementById('againBtn').addEventListener('click', function(){
+    if(stream && !poseFailed){ startRound('camera'); pump(); } else { startRound('touch'); }
+  });
+  document.getElementById('againTouchBtn').addEventListener('click', function(){ startRound('touch'); });
+  pauseBtn.addEventListener('click', function(){
+    if(!playing) return;
+    paused = !paused;
+    pauseBtn.textContent = paused ? 'Resume' : 'Pause';
+    setStatus(paused ? 'Paused.' : 'Playing.', playing ? 'on' : '');
+  });
+  restartBtn.addEventListener('click', function(){
+    if(mode === 'idle') return;
+    startRound(mode === 'camera' && stream ? 'camera' : 'touch');
+    if(mode === 'camera') pump();
+  });
+  stopBtn.addEventListener('click', stopCamera);
+
+  updateStats();
+  rafId = requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
